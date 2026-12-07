@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema 3D de Horarios — IT Pabellón de Arteaga (ITPA)</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <!-- SheetJS (xlsx) vía CDN para importación/exportación institucional 3D -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Encabezado Institucional -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="./assets/logo-itpa.jpg" alt="Instituto Tecnológico de Pabellón de Arteaga" class="brand-logo" />
+        <div class="brand-text">
+          <h1>Sistema 3D de Horarios — IT Pabellón de Arteaga</h1>
+          <p class="brand-subtitle">
+            Planeación Académica • Periodo <strong id="lbl-periodo">Enero–Junio 2027</strong>
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="role-selector-wrap">
+          <label for="select-rol">Rol / Jefatura:</label>
+          <select id="select-rol" title="Selecciona tu departamento o perfil de auditoría">
+            <option value="Subdirección Académica">Subdirección Académica (Auditoría)</option>
+            <option value="Jefatura de Ingeniería Industrial">Jefatura de Ingeniería Industrial (IIND)</option>
+            <option value="Jefatura de Ingenierías">Jefatura de Ingenierías (IMCT, ITIC, IIA)</option>
+            <option value="Jefatura de Ciencias Económico-Administrativas">Jefatura de Ciencias Económico-Administrativas (ILOG, IGEM)</option>
+            <option value="Coordinación Modalidad Mixta">Coordinación Modalidad Mixta (MIXTO)</option>
+          </select>
+        </div>
+
+        <div id="sync-badge" class="sync-badge sync-local" title="Estado de sincronización">
+          <span class="sync-dot"></span>
+          <span id="sync-text">Modo Local (localStorage)</span>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="btn btn-secondary btn-file" title="Importar archivo .xlsx en formato 3D">
+            <span>Importar .xlsx</span>
+            <input type="file" id="input-import-xlsx" accept=".xlsx,.xls" hidden />
+          </label>
+          <button id="btn-export-xlsx" class="btn btn-primary" type="button" title="Exportar libro completo 3D en .xlsx">
+            Exportar .xlsx 3D
+          </button>
+          <button id="btn-reset-data" class="btn btn-ghost" type="button" title="Restaurar catálogos base Ene–Jun 2027">
+            Restaurar Base
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Navegación Principal -->
+    <nav class="main-nav" aria-label="Vistas principales">
+      <div class="nav-tabs">
+        <button class="nav-tab active" data-view="editor" type="button">
+          Editor 3D de Horarios
+        </button>
+        <button class="nav-tab" data-view="auditoria" type="button">
+          Tablero de Auditoría Docente
+        </button>
+        <button class="nav-tab" data-view="conflictos" type="button">
+          Centro de Conflictos
+          <span id="badge-conflictos-total" class="tab-counter zero">0</span>
+        </button>
+      </div>
+
+      <div class="nav-kpis" id="nav-kpis">
+        <span class="kpi-pill" id="kpi-grupos">Grupos: 0</span>
+        <span class="kpi-pill" id="kpi-docentes">Docentes activos: 0</span>
+        <span class="kpi-pill" id="kpi-cruces">Cruces: 0</span>
+      </div>
+    </nav>
+
+    <!-- Contenido Principal -->
+    <main class="main-content">
+      <!-- VISTA 1: EDITOR 3D -->
+      <section id="view-editor" class="view-panel active">
+        <!-- Selector de Carrera -->
+        <div class="selector-bar">
+          <div class="selector-label">Carrera / Modalidad:</div>
+          <div id="carrera-tabs" class="pill-group"></div>
+        </div>
+
+        <!-- Selector de Grupo (oculto en MIXTO) -->
+        <div class="selector-bar" id="grupo-selector-bar">
+          <div class="selector-label">Grupo:</div>
+          <div id="grupo-tabs" class="pill-group"></div>
+          <div class="group-meta" id="grupo-meta"></div>
+        </div>
+
+        <!-- Área de Trabajo Acoplada (Tabla de Materias + Matriz Semanal) -->
+        <div id="workspace-regular" class="workspace-grid">
+          <!-- Tabla de Materias -->
+          <article class="card card-materias">
+            <header class="card-header">
+              <div>
+                <h2>Tabla de Materias — <span id="lbl-grupo-titulo">IA2</span></h2>
+                <p class="card-subtitle" id="lbl-reticula">Retícula: —</p>
+              </div>
+              <button id="btn-add-materia" class="btn btn-primary btn-sm" type="button">
+                + Agregar Materia
+              </button>
+            </header>
+
+            <div class="table-wrap">
+              <table class="data-table" id="tabla-materias">
+                <thead>
+                  <tr>
+                    <th class="col-num">NUM</th>
+                    <th>MATERIA (Clave y Horas)</th>
+                    <th>PROFESOR</th>
+                    <th class="col-aula">AULA</th>
+                    <th class="col-hrs">ASIG / REQ</th>
+                    <th class="col-actions">ACCIONES</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-materias"></tbody>
+              </table>
+            </div>
+
+            <footer class="card-footer">
+              <div class="legend-row">
+                <span class="legend-item"><span class="dot dot-ok"></span> Horas completas</span>
+                <span class="legend-item"><span class="dot dot-warn"></span> Faltan / Exceden horas</span>
+                <span class="legend-item"><span class="dot dot-parallel"></span> Grupo paralelo / fusionado</span>
+              </div>
+            </footer>
+          </article>
+
+          <!-- Matriz Semanal -->
+          <article class="card card-matriz">
+            <header class="card-header">
+              <div>
+                <h2>Matriz Semanal — <span id="lbl-matriz-grupo">IA2</span></h2>
+                <p class="card-subtitle">
+                  Asigna el número <code>NUM</code> de la materia o etiquetas especiales
+                  (<code>Extraescolares</code>, <code>Inglés</code>, <code>SSL</code>, <code>RPL</code>).
+                </p>
+              </div>
+              <div class="matrix-actions">
+                <button id="btn-clear-matriz" class="btn btn-ghost btn-sm" type="button">
+                  Limpiar Matriz
+                </button>
+              </div>
+            </header>
+
+            <div class="table-wrap">
+              <table class="matrix-table" id="tabla-matriz">
+                <thead>
+                  <tr>
+                    <th class="col-hora">HORA</th>
+                    <th>LUNES</th>
+                    <th>MARTES</th>
+                    <th>MIÉRCOLES</th>
+                    <th>JUEVES</th>
+                    <th>VIERNES</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-matriz"></tbody>
+              </table>
+            </div>
+
+            <div id="matriz-alertas" class="matriz-alertas"></div>
+          </article>
+        </div>
+
+        <!-- Área de Trabajo Modalidad Mixta -->
+        <div id="workspace-mixto" class="workspace-mixto hidden">
+          <article class="card">
+            <header class="card-header">
+              <div>
+                <h2>Modalidad Mixta (<code>MIXTO</code>) — Bloques Modulares</h2>
+                <p class="card-subtitle">
+                  Gestión de sesiones en línea y presenciales con horario ficticio, periodo, docente, horario real y aula.
+                </p>
+              </div>
+              <button id="btn-add-mixto" class="btn btn-primary btn-sm" type="button">
+                + Agregar Bloque Mixto
+              </button>
+            </header>
+
+            <div class="table-wrap">
+              <table class="data-table" id="tabla-mixto">
+                <thead>
+                  <tr>
+                    <th>GRUPO / MATERIA</th>
+                    <th>SESIÓN</th>
+                    <th>HORARIO FICTICIO</th>
+                    <th>PERIODO</th>
+                    <th>DOCENTE</th>
+                    <th>HORARIO</th>
+                    <th>AULA</th>
+                    <th class="col-actions">ACCIONES</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-mixto"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- VISTA 2: TABLERO DE AUDITORÍA DOCENTE -->
+      <section id="view-auditoria" class="view-panel">
+        <article class="card">
+          <header class="card-header audit-header">
+            <div>
+              <h2>Tablero de Auditoría Docente — Periodo Ene–Jun 2027</h2>
+              <p class="card-subtitle">
+                Carga horaria total calculada en tiempo real (los grupos paralelos/fusionados se contabilizan una sola vez por bloque horario).
+              </p>
+            </div>
+            <div class="audit-filters">
+              <input
+                type="search"
+                id="input-search-docente"
+                class="input-search"
+                placeholder="Buscar docente, carrera o grupo..."
+              />
+              <label class="checkbox-inline">
+                <input type="checkbox" id="chk-solo-conflictos" />
+                <span>Solo con conflictos</span>
+              </label>
+            </div>
+          </header>
+
+          <div class="table-wrap">
+            <table class="data-table" id="tabla-auditoria">
+              <thead>
+                <tr>
+                  <th>DOCENTE (Normalizado)</th>
+                  <th class="col-hrs">HORAS TOTALES</th>
+                  <th>DESGLOSE POR CARRERA Y GRUPO</th>
+                  <th>ESTADO / CONFLICTOS</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-auditoria"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VISTA 3: CENTRO DE CONFLICTOS Y VALIDACIÓN -->
+      <section id="view-conflictos" class="view-panel">
+        <div class="conflicts-summary" id="conflicts-summary"></div>
+        <article class="card">
+          <header class="card-header">
+            <div>
+              <h2>Detalle de Cruces y Desbalances Horarios</h2>
+              <p class="card-subtitle">
+                Detección automática de empalmes de docente, empalmes de aula/laboratorio y diferencias entre horas asignadas y requeridas.
+              </p>
+            </div>
+          </header>
+          <div class="table-wrap">
+            <table class="data-table" id="tabla-conflictos">
+              <thead>
+                <tr>
+                  <th>TIPO</th>
+                  <th>UBICACIÓN (Carrera / Grupo / Bloque)</th>
+                  <th>DESCRIPCIÓN</th>
+                  <th class="col-actions">IR AL GRUPO</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-conflictos"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Datalists globales para autocompletado -->
+  <datalist id="datalist-profesores"></datalist>
+  <datalist id="datalist-aulas"></datalist>
+
+  <!-- Modal: Agregar / Editar Materia -->
+  <div id="modal-materia" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-materia-title">
+    <div class="modal-card">
+      <header class="modal-header">
+        <h3 id="modal-materia-title">Agregar Materia</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-materia" aria-label="Cerrar">&times;</button>
+      </header>
+      <form id="form-materia" class="modal-body">
+        <input type="hidden" id="mat-id" />
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="mat-clave">Clave de Materia</label>
+            <input type="text" id="mat-clave" placeholder="Ej. ACF-0902" required />
+          </div>
+          <div class="form-field">
+            <label for="mat-horas">Horas Semanales</label>
+            <input type="number" id="mat-horas" min="1" max="20" value="5" required />
+          </div>
+          <div class="form-field form-field-full">
+            <label for="mat-nombre">Nombre de la Materia</label>
+            <input type="text" id="mat-nombre" placeholder="Ej. Cálculo Integral" required />
+          </div>
+          <div class="form-field">
+            <label for="mat-profesor">Profesor (Autocompletado)</label>
+            <input type="text" id="mat-profesor" list="datalist-profesores" placeholder="Nombre del docente" />
+          </div>
+          <div class="form-field">
+            <label for="mat-aula">Aula / Laboratorio</label>
+            <input type="text" id="mat-aula" list="datalist-aulas" placeholder="Ej. A1, LA2, LB1" />
+          </div>
+          <div class="form-field form-field-full">
+            <label for="mat-paralelo">ID Grupo Paralelo / Fusionado (Opcional)</label>
+            <input
+              type="text"
+              id="mat-paralelo"
+              placeholder="Ej. TRONCO-CALC-2 (mismo ID en ambos grupos para evitar falso cruce)"
+            />
+            <small class="field-hint">
+              Usa el mismo identificador en dos grupos distintos cuando el mismo docente imparte la materia simultáneamente en la misma aula.
+            </small>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-materia">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Materia</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Mover Materia de Grupo/Semestre -->
+  <div id="modal-mover" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-mover-title">
+    <div class="modal-card modal-card-sm">
+      <header class="modal-header">
+        <h3 id="modal-mover-title">Mover Materia de Grupo</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-mover" aria-label="Cerrar">&times;</button>
+      </header>
+      <form id="form-mover" class="modal-body">
+        <input type="hidden" id="mover-mat-id" />
+        <p class="mover-info">
+          Materia: <strong id="mover-mat-nombre">—</strong>
+        </p>
+        <p class="field-hint">
+          Al mover la materia a otro grupo de la carrera, se limpiarán sus bloques en la matriz actual y se reindexarán automáticamente los números <code>NUM</code> de ambos grupos.
+        </p>
+        <div class="form-field">
+          <label for="mover-destino">Grupo Destino</label>
+          <select id="mover-destino" required></select>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-mover">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Mover Materia</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Contenedor de Notificaciones Toast -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
