@@ -3,12 +3,12 @@
 // automáticamente en modo local persistente con localStorage sin errores.
 
 export const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-  messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-  appId: 'YOUR_APP_ID'
+  apiKey: 'AIzaSyBtp7X2AXP8teYM5wTQ1c8stKwC7-g_NlI',
+  authDomain: 'horarios-3d-itpa.firebaseapp.com',
+  projectId: 'horarios-3d-itpa',
+  storageBucket: 'horarios-3d-itpa.firebasestorage.app',
+  messagingSenderId: '891131374885',
+  appId: '1:891131374885:web:1b3beec0fa63e78cbfbecc'
 };
 
 const LOCAL_STORAGE_KEY = 'itpa_horarios_3d_ene_jun_2027_v1';
