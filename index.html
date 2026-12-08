@@ -23,15 +23,14 @@
       </div>
 
       <div class="topbar-controls">
-        <div class="role-selector-wrap">
-          <label for="select-rol">Rol / Jefatura:</label>
-          <select id="select-rol" title="Selecciona tu departamento o perfil de auditoría">
-            <option value="Subdirección Académica">Subdirección Académica (Auditoría)</option>
-            <option value="Jefatura de Ingeniería Industrial">Jefatura de Ingeniería Industrial (IIND)</option>
-            <option value="Jefatura de Ingenierías">Jefatura de Ingenierías (IMCT, ITIC, IIA)</option>
-            <option value="Jefatura de Ciencias Económico-Administrativas">Jefatura de Ciencias Económico-Administrativas (ILOG, IGEM)</option>
-            <option value="Coordinación Modalidad Mixta">Coordinación Modalidad Mixta (MIXTO)</option>
-          </select>
+        <div class="user-session-badge" id="user-session-badge">
+          <div class="user-session-info">
+            <strong id="lbl-usuario-activo">Sin sesión</strong>
+            <small id="lbl-rol-activo">Inicia sesión para editar</small>
+          </div>
+          <button id="btn-cambiar-usuario" class="btn btn-secondary btn-sm" type="button">
+            Cambiar usuario
+          </button>
         </div>
 
         <div id="sync-badge" class="sync-badge sync-local" title="Estado de sincronización">
@@ -67,6 +66,10 @@
           Centro de Conflictos
           <span id="badge-conflictos-total" class="tab-counter zero">0</span>
         </button>
+        <button class="nav-tab" data-view="bitacora" type="button">
+          Bitácora de Cambios
+          <span id="badge-bitacora-total" class="tab-counter zero">0</span>
+        </button>
       </div>
 
       <div class="nav-kpis" id="nav-kpis">
@@ -91,6 +94,11 @@
           <div class="selector-label">Grupo:</div>
           <div id="grupo-tabs" class="pill-group"></div>
           <div class="group-meta" id="grupo-meta"></div>
+        </div>
+
+        <!-- Aviso de Solo Lectura para carreras de otra Jefatura -->
+        <div id="readonly-banner" class="readonly-banner hidden">
+          Modo solo lectura: esta carrera pertenece a otra Jefatura. Puedes consultar horarios y cruces, pero solo tu Jefatura o Subdirección Académica puede editar sus materias.
         </div>
 
         <!-- Área de Trabajo Acoplada (Tabla de Materias + Matriz Semanal) -->
@@ -272,6 +280,52 @@
           </div>
         </article>
       </section>
+
+      <!-- VISTA 4: BITÁCORA DE CAMBIOS -->
+      <section id="view-bitacora" class="view-panel">
+        <article class="card">
+          <header class="card-header audit-header">
+            <div>
+              <h2>Bitácora de Auditoría de Cambios</h2>
+              <p class="card-subtitle">
+                Registro histórico de todas las modificaciones realizadas por Jefaturas y Subdirección Académica.
+              </p>
+            </div>
+            <div class="audit-filters">
+              <input
+                type="search"
+                id="input-search-bitacora"
+                class="input-search"
+                placeholder="Buscar por usuario, grupo o acción..."
+              />
+              <select id="select-filter-bitacora-rol" class="input-select-sm">
+                <option value="">Todas las áreas</option>
+                <option value="Subdirección Académica">Subdirección Académica</option>
+                <option value="Jefatura de Ingeniería Industrial">Jefatura de Ingeniería Industrial</option>
+                <option value="Jefatura de Ingenierías">Jefatura de Ingenierías</option>
+                <option value="Jefatura de Ciencias Económico-Administrativas">Jefatura de Ciencias Económico-Administrativas</option>
+                <option value="Coordinación Modalidad Mixta">Coordinación Modalidad Mixta</option>
+              </select>
+            </div>
+          </header>
+
+          <div class="table-wrap">
+            <table class="data-table" id="tabla-bitacora">
+              <thead>
+                <tr>
+                  <th>FECHA Y HORA</th>
+                  <th>USUARIO</th>
+                  <th>JEFATURA / ROL</th>
+                  <th>ACCIÓN</th>
+                  <th>CARRERA / GRUPO</th>
+                  <th>DETALLE DEL CAMBIO</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-bitacora"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
     </main>
   </div>
 
@@ -351,6 +405,36 @@
         <footer class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal="modal-mover">Cancelar</button>
           <button type="submit" class="btn btn-primary">Mover Materia</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Inicio de Sesión por Jefatura / Subdirección -->
+  <div id="modal-login" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-login-title">
+    <div class="modal-card modal-card-sm">
+      <header class="modal-header">
+        <h3 id="modal-login-title">Acceso Institucional — ITPA</h3>
+      </header>
+      <form id="form-login" class="modal-body">
+        <p class="field-hint" style="margin-top:0;">
+          Identifícate con tu Jefatura o Subdirección para registrar automáticamente la autoría de cada cambio.
+        </p>
+        <div class="form-field" style="margin-bottom:10px;">
+          <label for="login-rol">Jefatura / Área</label>
+          <select id="login-rol" required></select>
+        </div>
+        <div class="form-field" style="margin-bottom:10px;">
+          <label for="login-nombre">Nombre Completo del Responsable</label>
+          <input type="text" id="login-nombre" placeholder="Ej. Ing. Ricardo Lara Colón" required />
+        </div>
+        <div class="form-field">
+          <label for="login-pin">PIN de Acceso</label>
+          <input type="password" id="login-pin" inputmode="numeric" placeholder="Ingresa el PIN de tu área" required />
+          <small class="field-hint" id="login-error" style="color:var(--danger); display:none;"></small>
+        </div>
+        <footer class="modal-footer">
+          <button type="submit" class="btn btn-primary">Ingresar al Sistema</button>
         </footer>
       </form>
     </div>

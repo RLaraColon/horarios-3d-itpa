@@ -3,6 +3,7 @@ import {
   HORAS_BLOQUES,
   DIAS_SEMANA,
   ETIQUETAS_ESPECIALES,
+  USUARIOS_SISTEMA,
   createEmptyMatrix,
   createInitialState
 } from './catalogos-base.js';
@@ -33,24 +34,21 @@ import {
 } from './validator.js';
 import { exportWorkbook3D, importWorkbook3D } from './excel-io.js';
 
+const SESSION_KEY = 'itpa_horarios_3d_session_v1';
+
 let appState = null;
 let validationResult = null;
 let selectedCarreraCod = 'IIA';
 let selectedGrupoCod = 'IA2';
 let activeView = 'editor';
-
-const JEFATURA_CARRERAS = {
-  'Subdirección Académica': null,
-  'Jefatura de Ingeniería Industrial': ['IIND'],
-  'Jefatura de Ingenierías': ['IMCT', 'ITIC', 'IIA'],
-  'Jefatura de Ciencias Económico-Administrativas': ['ILOG', 'IGEM'],
-  'Coordinación Modalidad Mixta': ['MIXTO']
-};
+let currentUser = null;
 
 // Referencias DOM
 const el = {
   lblPeriodo: document.getElementById('lbl-periodo'),
-  selectRol: document.getElementById('select-rol'),
+  lblUsuarioActivo: document.getElementById('lbl-usuario-activo'),
+  lblRolActivo: document.getElementById('lbl-rol-activo'),
+  btnCambiarUsuario: document.getElementById('btn-cambiar-usuario'),
   syncBadge: document.getElementById('sync-badge'),
   syncText: document.getElementById('sync-text'),
   inputImportXlsx: document.getElementById('input-import-xlsx'),
@@ -60,6 +58,7 @@ const el = {
   navTabs: document.querySelectorAll('.nav-tab'),
   viewPanels: document.querySelectorAll('.view-panel'),
   badgeConflictosTotal: document.getElementById('badge-conflictos-total'),
+  badgeBitacoraTotal: document.getElementById('badge-bitacora-total'),
   kpiGrupos: document.getElementById('kpi-grupos'),
   kpiDocentes: document.getElementById('kpi-docentes'),
   kpiCruces: document.getElementById('kpi-cruces'),
@@ -68,6 +67,7 @@ const el = {
   grupoSelectorBar: document.getElementById('grupo-selector-bar'),
   grupoTabs: document.getElementById('grupo-tabs'),
   grupoMeta: document.getElementById('grupo-meta'),
+  readonlyBanner: document.getElementById('readonly-banner'),
   workspaceRegular: document.getElementById('workspace-regular'),
   workspaceMixto: document.getElementById('workspace-mixto'),
 
@@ -89,6 +89,17 @@ const el = {
 
   conflictsSummary: document.getElementById('conflicts-summary'),
   tbodyConflictos: document.getElementById('tbody-conflictos'),
+
+  inputSearchBitacora: document.getElementById('input-search-bitacora'),
+  selectFilterBitacoraRol: document.getElementById('select-filter-bitacora-rol'),
+  tbodyBitacora: document.getElementById('tbody-bitacora'),
+
+  modalLogin: document.getElementById('modal-login'),
+  formLogin: document.getElementById('form-login'),
+  loginRol: document.getElementById('login-rol'),
+  loginNombre: document.getElementById('login-nombre'),
+  loginPin: document.getElementById('login-pin'),
+  loginError: document.getElementById('login-error'),
 
   datalistProfesores: document.getElementById('datalist-profesores'),
   datalistAulas: document.getElementById('datalist-aulas'),
@@ -142,9 +153,86 @@ function getCurrentGrupo() {
   return null;
 }
 
-function commitChange(toastMsg = null) {
-  const rol = el.selectRol.value || 'Usuario ITPA';
-  persistState(appState, rol);
+function canEditCarrera(carreraCod) {
+  if (!currentUser) return false;
+  if (currentUser.carrerasPermitidas === null) return true;
+  return Array.isArray(currentUser.carrerasPermitidas) && currentUser.carrerasPermitidas.includes(carreraCod);
+}
+
+function loadSavedSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const perfil = USUARIOS_SISTEMA.find((u) => u.id === parsed.id);
+    if (!perfil || !parsed.nombre) return null;
+    return {
+      id: perfil.id,
+      rol: perfil.rol,
+      nombre: parsed.nombre,
+      carrerasPermitidas: perfil.carrerasPermitidas
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(user) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ id: user.id, nombre: user.nombre }));
+}
+
+function updateSessionUI() {
+  if (!currentUser) {
+    el.lblUsuarioActivo.textContent = 'Sin sesión';
+    el.lblRolActivo.textContent = 'Solo lectura';
+    return;
+  }
+  el.lblUsuarioActivo.textContent = currentUser.nombre;
+  el.lblRolActivo.textContent = currentUser.rol;
+}
+
+function openLoginModal() {
+  el.loginRol.innerHTML = '';
+  for (const u of USUARIOS_SISTEMA) {
+    const opt = document.createElement('option');
+    opt.value = u.id;
+    opt.textContent = u.etiqueta;
+    el.loginRol.appendChild(opt);
+  }
+  if (currentUser) {
+    el.loginRol.value = currentUser.id;
+    el.loginNombre.value = currentUser.nombre;
+  }
+  el.loginPin.value = '';
+  el.loginError.style.display = 'none';
+  el.modalLogin.classList.remove('hidden');
+  el.loginNombre.focus();
+}
+
+function recordAudit(accion, objetivo, detalle) {
+  if (!Array.isArray(appState.auditLog)) {
+    appState.auditLog = [];
+  }
+  appState.auditLog.unshift({
+    id: `log-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    usuario: currentUser?.nombre || 'Anónimo',
+    rol: currentUser?.rol || 'Sin rol',
+    accion,
+    objetivo,
+    detalle
+  });
+  if (appState.auditLog.length > 400) {
+    appState.auditLog.length = 400;
+  }
+}
+
+function commitChange(toastMsg = null, auditInfo = null) {
+  if (auditInfo) {
+    recordAudit(auditInfo.accion, auditInfo.objetivo, auditInfo.detalle);
+  }
+  const author = currentUser ? `${currentUser.nombre} (${currentUser.rol})` : 'Usuario ITPA';
+  persistState(appState, author);
   recomputeAndRender();
   if (toastMsg) showToast(toastMsg, 'success');
 }
@@ -157,6 +245,7 @@ function recomputeAndRender() {
   renderEditor();
   renderAuditoria();
   renderConflictos();
+  renderBitacora();
 }
 
 function renderDatalists() {
@@ -193,11 +282,15 @@ function renderKPIs() {
 
   el.badgeConflictosTotal.textContent = String(totalIssues);
   el.badgeConflictosTotal.classList.toggle('zero', totalIssues === 0);
+
+  const logCount = (appState.auditLog || []).length;
+  el.badgeBitacoraTotal.textContent = String(logCount);
+  el.badgeBitacoraTotal.classList.toggle('zero', logCount === 0);
 }
 
 function renderCarreraTabs() {
   el.carreraTabs.innerHTML = '';
-  const allowedByRol = JEFATURA_CARRERAS[el.selectRol.value] || null;
+  const allowedByRol = currentUser ? currentUser.carrerasPermitidas : null;
 
   for (const carrera of appState.carreras) {
     const btn = document.createElement('button');
@@ -233,11 +326,17 @@ function renderEditor() {
   const carrera = getCurrentCarrera();
   if (!carrera) return;
 
+  const editable = canEditCarrera(carrera.codigo);
+  el.readonlyBanner.classList.toggle('hidden', editable);
+  el.btnAddMateria.disabled = !editable;
+  el.btnClearMatriz.disabled = !editable;
+  el.btnAddMixto.disabled = !editable;
+
   if (carrera.isMixto) {
     el.grupoSelectorBar.classList.add('hidden');
     el.workspaceRegular.classList.add('hidden');
     el.workspaceMixto.classList.remove('hidden');
-    renderMixtoTable(carrera);
+    renderMixtoTable(carrera, editable);
     return;
   }
 
@@ -270,11 +369,11 @@ function renderEditor() {
   el.lblMatrizGrupo.textContent = grupo.codigo;
   el.lblReticula.textContent = `Carrera: ${carrera.nombre} • Retícula: ${carrera.reticula || 'Estándar'}`;
 
-  renderTablaMaterias(carrera, grupo);
-  renderMatrizSemanal(carrera, grupo);
+  renderTablaMaterias(carrera, grupo, editable);
+  renderMatrizSemanal(carrera, grupo, editable);
 }
 
-function renderTablaMaterias(carrera, grupo) {
+function renderTablaMaterias(carrera, grupo, editable = true) {
   el.tbodyMaterias.innerHTML = '';
 
   if (grupo.materias.length === 0) {
@@ -323,10 +422,16 @@ function renderTablaMaterias(carrera, grupo) {
     inpNombre.type = 'text';
     inpNombre.className = 'inline-input';
     inpNombre.value = mat.nombre;
+    inpNombre.disabled = !editable;
     inpNombre.title = 'Editar nombre de la materia';
     inpNombre.addEventListener('change', () => {
+      const prev = mat.nombre;
       updateMateria(grupo, mat.id, { nombre: inpNombre.value });
-      commitChange();
+      commitChange(null, {
+        accion: 'Editó materia',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `Nombre: "${prev}" → "${mat.nombre}"`
+      });
     });
 
     const inpHoras = document.createElement('input');
@@ -335,10 +440,16 @@ function renderTablaMaterias(carrera, grupo) {
     inpHoras.max = '20';
     inpHoras.className = 'inline-input inline-hours';
     inpHoras.value = String(mat.horas);
+    inpHoras.disabled = !editable;
     inpHoras.title = 'Horas semanales requeridas';
     inpHoras.addEventListener('change', () => {
+      const prev = mat.horas;
       updateMateria(grupo, mat.id, { horas: inpHoras.value });
-      commitChange();
+      commitChange(null, {
+        accion: 'Editó horas requeridas',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `${mat.nombre}: ${prev}h → ${mat.horas}h`
+      });
     });
 
     const lblHrs = document.createElement('span');
@@ -360,9 +471,15 @@ function renderTablaMaterias(carrera, grupo) {
     inpProf.setAttribute('list', 'datalist-profesores');
     inpProf.placeholder = 'Asignar profesor...';
     inpProf.value = mat.profesor || '';
+    inpProf.disabled = !editable;
     inpProf.addEventListener('change', () => {
+      const prev = mat.profesor || 'Sin asignar';
       updateMateria(grupo, mat.id, { profesor: inpProf.value });
-      commitChange();
+      commitChange(null, {
+        accion: 'Asignó docente',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `${mat.nombre}: ${prev} → ${mat.profesor || 'Sin asignar'}`
+      });
     });
     tdProf.appendChild(inpProf);
     tr.appendChild(tdProf);
@@ -376,9 +493,15 @@ function renderTablaMaterias(carrera, grupo) {
     inpAula.setAttribute('list', 'datalist-aulas');
     inpAula.placeholder = 'Aula';
     inpAula.value = mat.aula || '';
+    inpAula.disabled = !editable;
     inpAula.addEventListener('change', () => {
+      const prev = mat.aula || 'Sin aula';
       updateMateria(grupo, mat.id, { aula: inpAula.value });
-      commitChange();
+      commitChange(null, {
+        accion: 'Asignó aula',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `${mat.nombre}: ${prev} → ${mat.aula || 'Sin aula'}`
+      });
     });
     tdAula.appendChild(inpAula);
     tr.appendChild(tdAula);
@@ -400,6 +523,7 @@ function renderTablaMaterias(carrera, grupo) {
     btnEdit.className = 'btn-icon';
     btnEdit.textContent = '✎';
     btnEdit.title = 'Editar clave, paralelo y detalles';
+    btnEdit.disabled = !editable;
     btnEdit.addEventListener('click', () => openMateriaModal(mat));
 
     const btnMove = document.createElement('button');
@@ -407,7 +531,7 @@ function renderTablaMaterias(carrera, grupo) {
     btnMove.className = 'btn-icon';
     btnMove.textContent = '⇄';
     btnMove.title = 'Cambiar materia de semestre/grupo';
-    btnMove.disabled = carrera.grupos.length <= 1;
+    btnMove.disabled = !editable || carrera.grupos.length <= 1;
     btnMove.addEventListener('click', () => openMoverModal(carrera, grupo, mat));
 
     const btnDel = document.createElement('button');
@@ -415,12 +539,17 @@ function renderTablaMaterias(carrera, grupo) {
     btnDel.className = 'btn-icon btn-danger';
     btnDel.textContent = '✕';
     btnDel.title = 'Eliminar materia y reindexar';
+    btnDel.disabled = !editable;
     btnDel.addEventListener('click', () => {
       if (!confirm(`¿Eliminar "${mat.nombre}" de ${grupo.codigo}? Se limpiarán sus bloques horarios y se reindexarán los NUM.`)) {
         return;
       }
       deleteMateria(grupo, mat.id);
-      commitChange(`Materia "${mat.nombre}" eliminada y numeración reindexada.`);
+      commitChange(`Materia "${mat.nombre}" eliminada y numeración reindexada.`, {
+        accion: 'Eliminó materia',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `Eliminó "${mat.nombre}" y reindexó NUM`
+      });
     });
 
     actWrap.appendChild(btnEdit);
@@ -433,7 +562,7 @@ function renderTablaMaterias(carrera, grupo) {
   }
 }
 
-function renderMatrizSemanal(carrera, grupo) {
+function renderMatrizSemanal(carrera, grupo, editable = true) {
   if (!Array.isArray(grupo.matriz) || grupo.matriz.length !== HORAS_BLOQUES.length) {
     grupo.matriz = createEmptyMatrix();
   }
@@ -519,10 +648,18 @@ function renderMatrizSemanal(carrera, grupo) {
       select.appendChild(optGroup);
 
       select.value = currentVal;
+      select.disabled = !editable;
 
       select.addEventListener('change', () => {
-        grupo.matriz[rIdx][cIdx] = select.value;
-        commitChange();
+        const newVal = select.value;
+        grupo.matriz[rIdx][cIdx] = newVal;
+        const mat = resolveCellSubject(grupo, newVal);
+        const labelVal = mat ? `${newVal} (${mat.nombre})` : newVal || 'Libre';
+        commitChange(null, {
+          accion: 'Actualizó matriz semanal',
+          objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+          detalle: `${DIAS_SEMANA[cIdx]} ${horaLabel} → ${labelVal}`
+        });
       });
 
       td.appendChild(select);
@@ -564,7 +701,7 @@ function renderMatrizSemanal(carrera, grupo) {
   }
 }
 
-function renderMixtoTable(carrera) {
+function renderMixtoTable(carrera, editable = true) {
   el.tbodyMixto.innerHTML = '';
   const bloques = carrera.bloquesMixto || [];
 
@@ -585,10 +722,15 @@ function renderMixtoTable(carrera) {
       inp.className = 'inline-input';
       inp.placeholder = placeholder;
       inp.value = b[field] || '';
+      inp.disabled = !editable;
       if (listId) inp.setAttribute('list', listId);
       inp.addEventListener('change', () => {
         updateMixtoBloque(carrera, b.id, { [field]: inp.value });
-        commitChange();
+        commitChange(null, {
+          accion: 'Editó bloque Mixto',
+          objetivo: 'MIXTO',
+          detalle: `${b.grupoMateria || 'Bloque'} (${field}: ${inp.value})`
+        });
       });
       td.appendChild(inp);
       return td;
@@ -600,6 +742,7 @@ function renderMixtoTable(carrera) {
     const tdSes = document.createElement('td');
     const sel = document.createElement('select');
     sel.className = 'matrix-select';
+    sel.disabled = !editable;
     ['LÍNEA', 'PRESENCIAL'].forEach((optVal) => {
       const o = document.createElement('option');
       o.value = optVal;
@@ -609,7 +752,11 @@ function renderMixtoTable(carrera) {
     sel.value = b.sesion || 'LÍNEA';
     sel.addEventListener('change', () => {
       updateMixtoBloque(carrera, b.id, { sesion: sel.value });
-      commitChange();
+      commitChange(null, {
+        accion: 'Editó sesión Mixto',
+        objetivo: 'MIXTO',
+        detalle: `${b.grupoMateria || 'Bloque'} → ${sel.value}`
+      });
     });
     tdSes.appendChild(sel);
     tr.appendChild(tdSes);
@@ -627,9 +774,14 @@ function renderMixtoTable(carrera) {
     btnDel.className = 'btn-icon btn-danger';
     btnDel.textContent = '✕';
     btnDel.title = 'Eliminar bloque mixto';
+    btnDel.disabled = !editable;
     btnDel.addEventListener('click', () => {
       deleteMixtoBloque(carrera, b.id);
-      commitChange('Bloque mixto eliminado.');
+      commitChange('Bloque mixto eliminado.', {
+        accion: 'Eliminó bloque Mixto',
+        objetivo: 'MIXTO',
+        detalle: b.grupoMateria || 'Bloque modular'
+      });
     });
     tdAct.appendChild(btnDel);
     tr.appendChild(tdAct);
@@ -795,6 +947,48 @@ function closeModal(modalId) {
   document.getElementById(modalId)?.classList.add('hidden');
 }
 
+function renderBitacora() {
+  const logs = Array.isArray(appState.auditLog) ? appState.auditLog : [];
+  const query = stripAccentsAndLower(el.inputSearchBitacora.value || '');
+  const rolFilter = el.selectFilterBitacoraRol.value || '';
+
+  const filtered = logs.filter((log) => {
+    if (rolFilter && log.rol !== rolFilter) return false;
+    if (!query) return true;
+    return (
+      stripAccentsAndLower(log.usuario).includes(query) ||
+      stripAccentsAndLower(log.rol).includes(query) ||
+      stripAccentsAndLower(log.accion).includes(query) ||
+      stripAccentsAndLower(log.objetivo).includes(query) ||
+      stripAccentsAndLower(log.detalle).includes(query)
+    );
+  });
+
+  el.tbodyBitacora.innerHTML = '';
+  if (filtered.length === 0) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);">No hay registros en la bitácora que coincidan con el filtro.</td>`;
+    el.tbodyBitacora.appendChild(tr);
+    return;
+  }
+
+  for (const log of filtered) {
+    const tr = document.createElement('tr');
+    const fecha = log.timestamp
+      ? new Date(log.timestamp).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })
+      : '—';
+    tr.innerHTML = `
+      <td style="white-space:nowrap;">${fecha}</td>
+      <td><strong>${log.usuario}</strong></td>
+      <td><span class="group-chip">${log.rol}</span></td>
+      <td>${log.accion}</td>
+      <td><strong>${log.objetivo}</strong></td>
+      <td>${log.detalle}</td>
+    `;
+    el.tbodyBitacora.appendChild(tr);
+  }
+}
+
 function switchView(viewName) {
   activeView = viewName;
   el.navTabs.forEach((tab) => {
@@ -807,18 +1001,40 @@ function switchView(viewName) {
 
 // Eventos
 function bindEvents() {
-  el.selectRol.addEventListener('change', () => {
-    const allowed = JEFATURA_CARRERAS[el.selectRol.value];
-    if (Array.isArray(allowed) && allowed.length > 0) {
-      selectedCarreraCod = allowed[0];
+  el.btnCambiarUsuario.addEventListener('click', openLoginModal);
+
+  el.formLogin.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const perfil = USUARIOS_SISTEMA.find((u) => u.id === el.loginRol.value);
+    const nombre = (el.loginNombre.value || '').trim();
+    const pin = (el.loginPin.value || '').trim();
+
+    if (!perfil || !nombre) return;
+    if (pin !== perfil.pin) {
+      el.loginError.textContent = 'PIN incorrecto para el área seleccionada.';
+      el.loginError.style.display = 'block';
+      return;
+    }
+
+    currentUser = {
+      id: perfil.id,
+      rol: perfil.rol,
+      nombre,
+      carrerasPermitidas: perfil.carrerasPermitidas
+    };
+    saveSession(currentUser);
+    updateSessionUI();
+    closeModal('modal-login');
+
+    if (Array.isArray(currentUser.carrerasPermitidas) && currentUser.carrerasPermitidas.length > 0) {
+      selectedCarreraCod = currentUser.carrerasPermitidas[0];
       const carrera = getCurrentCarrera();
       if (carrera && !carrera.isMixto && carrera.grupos.length > 0) {
         selectedGrupoCod = carrera.grupos[0].codigo;
       }
-      switchView('editor');
     }
-    renderCarreraTabs();
-    renderEditor();
+    recomputeAndRender();
+    showToast(`Sesión iniciada: ${currentUser.nombre} (${currentUser.rol})`, 'success');
   });
 
   el.navTabs.forEach((tab) => {
@@ -828,24 +1044,34 @@ function bindEvents() {
   el.btnAddMateria.addEventListener('click', () => openMateriaModal(null));
 
   el.btnClearMatriz.addEventListener('click', () => {
+    const carrera = getCurrentCarrera();
     const grupo = getCurrentGrupo();
-    if (!grupo) return;
+    if (!carrera || !grupo || !canEditCarrera(carrera.codigo)) return;
     if (!confirm(`¿Limpiar todas las asignaciones de la matriz semanal de ${grupo.codigo}?`)) return;
     grupo.matriz = createEmptyMatrix();
-    commitChange(`Matriz de ${grupo.codigo} limpiada.`);
+    commitChange(`Matriz de ${grupo.codigo} limpiada.`, {
+      accion: 'Limpió matriz semanal',
+      objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+      detalle: 'Se vaciaron todos los bloques horarios del grupo'
+    });
   });
 
   el.btnAddMixto.addEventListener('click', () => {
     const carrera = getCurrentCarrera();
-    if (!carrera || !carrera.isMixto) return;
+    if (!carrera || !carrera.isMixto || !canEditCarrera('MIXTO')) return;
     addMixtoBloque(carrera);
-    commitChange('Bloque agregado en Modalidad Mixta.');
+    commitChange('Bloque agregado en Modalidad Mixta.', {
+      accion: 'Agregó bloque Mixto',
+      objetivo: 'MIXTO',
+      detalle: 'Nuevo bloque modular agregado'
+    });
   });
 
   el.formMateria.addEventListener('submit', (e) => {
     e.preventDefault();
+    const carrera = getCurrentCarrera();
     const grupo = getCurrentGrupo();
-    if (!grupo) return;
+    if (!carrera || !grupo || !canEditCarrera(carrera.codigo)) return;
 
     const payload = {
       clave: el.matClave.value,
@@ -858,10 +1084,18 @@ function bindEvents() {
 
     if (el.matId.value) {
       updateMateria(grupo, el.matId.value, payload);
-      commitChange('Materia actualizada.');
+      commitChange('Materia actualizada.', {
+        accion: 'Editó materia',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `${payload.clave ? payload.clave + ' ' : ''}${payload.nombre} (${payload.horas}h)`
+      });
     } else {
-      addMateria(grupo, payload);
-      commitChange(`Materia agregada a ${grupo.codigo}.`);
+      const nueva = addMateria(grupo, payload);
+      commitChange(`Materia agregada a ${grupo.codigo}.`, {
+        accion: 'Agregó materia',
+        objetivo: `${carrera.codigo} / ${grupo.codigo}`,
+        detalle: `#${nueva.num} ${nueva.nombre} (${nueva.horas}h)`
+      });
     }
     closeModal('modal-materia');
   });
@@ -870,7 +1104,7 @@ function bindEvents() {
     e.preventDefault();
     const carrera = getCurrentCarrera();
     const grupo = getCurrentGrupo();
-    if (!carrera || !grupo) return;
+    if (!carrera || !grupo || !canEditCarrera(carrera.codigo)) return;
 
     try {
       const moved = moveMateriaToGroup(
@@ -880,7 +1114,11 @@ function bindEvents() {
         el.moverMatId.value
       );
       closeModal('modal-mover');
-      commitChange(`"${moved.nombre}" movida a ${el.moverDestino.value} y numeración reindexada.`);
+      commitChange(`"${moved.nombre}" movida a ${el.moverDestino.value} y numeración reindexada.`, {
+        accion: 'Movió materia de grupo',
+        objetivo: `${carrera.codigo} / ${grupo.codigo} → ${el.moverDestino.value}`,
+        detalle: `"${moved.nombre}" reubicada y NUM reindexados`
+      });
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -892,6 +1130,8 @@ function bindEvents() {
 
   el.inputSearchDocente.addEventListener('input', renderAuditoria);
   el.chkSoloConflictos.addEventListener('change', renderAuditoria);
+  el.inputSearchBitacora.addEventListener('input', renderBitacora);
+  el.selectFilterBitacoraRol.addEventListener('change', renderBitacora);
 
   el.btnExportXlsx.addEventListener('click', () => {
     try {
@@ -905,11 +1145,21 @@ function bindEvents() {
   el.inputImportXlsx.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!currentUser) {
+      showToast('Inicia sesión antes de importar archivos.', 'error');
+      el.inputImportXlsx.value = '';
+      return;
+    }
     try {
       const { nextState, stats } = await importWorkbook3D(file, appState);
       appState = nextState;
       commitChange(
-        `Importado: ${stats.groups} grupo(s), ${stats.subjects} materia(s)${stats.mixto ? `, ${stats.mixto} bloque(s) Mixto` : ''}.`
+        `Importado: ${stats.groups} grupo(s), ${stats.subjects} materia(s)${stats.mixto ? `, ${stats.mixto} bloque(s) Mixto` : ''}.`,
+        {
+          accion: 'Importó Excel 3D',
+          objetivo: file.name,
+          detalle: `${stats.groups} grupo(s), ${stats.subjects} materia(s)`
+        }
       );
     } catch (err) {
       console.error(err);
@@ -920,18 +1170,30 @@ function bindEvents() {
   });
 
   el.btnResetData.addEventListener('click', () => {
+    if (!currentUser || currentUser.carrerasPermitidas !== null) {
+      showToast('Solo Subdirección Académica puede restaurar el catálogo base completo.', 'error');
+      return;
+    }
     if (!confirm('¿Restaurar los catálogos base de Enero–Junio 2027? Se perderán los cambios locales no exportados.')) {
       return;
     }
+    const prevLog = Array.isArray(appState.auditLog) ? appState.auditLog : [];
     clearLocalState();
     appState = createInitialState();
+    appState.auditLog = prevLog;
     selectedCarreraCod = 'IIA';
     selectedGrupoCod = 'IA2';
-    commitChange('Catálogos base restaurados.');
+    commitChange('Catálogos base restaurados.', {
+      accion: 'Restauró catálogos base',
+      objetivo: 'SISTEMA GLOBAL',
+      detalle: 'Restauración de catálogos base Ene–Jun 2027'
+    });
   });
 }
 
 async function bootstrap() {
+  currentUser = loadSavedSession();
+  updateSessionUI();
   bindEvents();
 
   await initStorage({
@@ -951,7 +1213,20 @@ async function bootstrap() {
 
   appState = await loadInitialState(createInitialState);
   el.lblPeriodo.textContent = appState.periodo || 'Enero–Junio 2027';
+
+  if (currentUser && Array.isArray(currentUser.carrerasPermitidas) && currentUser.carrerasPermitidas.length > 0) {
+    selectedCarreraCod = currentUser.carrerasPermitidas[0];
+    const carrera = getCurrentCarrera();
+    if (carrera && !carrera.isMixto && carrera.grupos.length > 0) {
+      selectedGrupoCod = carrera.grupos[0].codigo;
+    }
+  }
+
   recomputeAndRender();
+
+  if (!currentUser) {
+    openLoginModal();
+  }
 }
 
 bootstrap();

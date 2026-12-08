@@ -18,6 +18,45 @@ export const DIAS_SEMANA = ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES'
 
 export const ETIQUETAS_ESPECIALES = ['Extraescolares', 'Inglés', 'SSL', 'RPL'];
 
+// Perfiles institucionales de acceso y sus PINs (editables aquí)
+export const USUARIOS_SISTEMA = [
+  {
+    id: 'subdireccion',
+    rol: 'Subdirección Académica',
+    etiqueta: 'Subdirección Académica (Auditoría y Supervisión Global)',
+    pin: '2027',
+    carrerasPermitidas: null // Acceso total
+  },
+  {
+    id: 'jef-iind',
+    rol: 'Jefatura de Ingeniería Industrial',
+    etiqueta: 'Jefatura de Ingeniería Industrial (IIND)',
+    pin: '1001',
+    carrerasPermitidas: ['IIND']
+  },
+  {
+    id: 'jef-ing',
+    rol: 'Jefatura de Ingenierías',
+    etiqueta: 'Jefatura de Ingenierías (IMCT, ITIC, IIA)',
+    pin: '1002',
+    carrerasPermitidas: ['IMCT', 'ITIC', 'IIA']
+  },
+  {
+    id: 'jef-cea',
+    rol: 'Jefatura de Ciencias Económico-Administrativas',
+    etiqueta: 'Jefatura de Ciencias Económico-Administrativas (ILOG, IGEM)',
+    pin: '1003',
+    carrerasPermitidas: ['ILOG', 'IGEM']
+  },
+  {
+    id: 'coord-mixto',
+    rol: 'Coordinación Modalidad Mixta',
+    etiqueta: 'Coordinación Modalidad Mixta (MIXTO)',
+    pin: '1004',
+    carrerasPermitidas: ['MIXTO']
+  }
+];
+
 // Catálogo base de aulas y laboratorios del ITPA
 export const AULAS_CATALOGO = [
   ...Array.from({ length: 17 }, (_, i) => `A${i + 1}`),
@@ -181,6 +220,7 @@ export function createInitialState() {
   return {
     periodo: PERIODO_ACTUAL,
     version: 1,
+    auditLog: [],
     carreras: [
       {
         codigo: 'IIA',
